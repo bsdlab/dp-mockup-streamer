@@ -136,6 +136,18 @@ class MockupStream:
         self.outlet_mrk = pylsl.StreamOutlet(info)
 
     def load_next_data(self):
+        """
+        Load the next data chunk into the buffer.
+
+        This method handles loading data from files or generating random data
+        based on the configuration. It initializes the buffer with the new data
+        and resets the buffer index. If the configuration specifies markers,
+        it also generates markers accordingly.
+
+        If no files are provided, random data is generated. If files are provided,
+        the next file in the list is loaded. If the end of the file list is reached
+        and the mode is set to 'repeat', the file index is reset to the beginning.
+        """
 
         # Have this as a warning since loading will likely take a substantial
         # amount of time
