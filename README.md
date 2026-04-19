@@ -1,82 +1,112 @@
-# Mockup_streamer
+# Mockup Streamer
 
-<!--toc:start-->
-- [Mockup_streamer](#mockupstreamer)
-  - [Running the module](#running-the-module)
-  - [Config](#config)
-    - [Config options](#config-options)
-    - [Running in a shell](#running-in-a-shell)
-      - [As standalone python](#as-standalone-python)
-      - [As TCP server](#as-tcp-server)
-      - [Connecting](#connecting)
-  - [Configure](#configure)
-<!--toc:end-->
+A lightweight LSL mockup streamer for [Dareplane](https://github.com/bsdlab/Dareplane) with fast startup times.
 
-__NOTE__: This module requires python `3.11` as it loads the config using `tomlib`. If you want to use an older python version, you can simply adjust the import to use `toml` instead.
+## Features
 
-This is a module for the [Dareplane](https://github.com/bsdlab/Dareplane) project which provides mockup streaming from recorded data (currently only EEG from BrainVision files) or randomly generated data.
+- **Fast startup** (~0.2s) for random data streaming
+- Lazy loading of heavy dependencies (mne, scipy) for file-based streaming
+- Support for random data generation with configurable markers
+- Support for file-based streaming (BrainVision, MNE/FIF, XDF formats)
 
-## Running the module
-
-As for all Dareplane modules, you can have this run standalone, via a TCP server or here also as a Docker container. The core interaction is meant to take place via the TCP server.
-
-## Config
-
-The configuration options can be found under `./config` in the `streams.toml` or `streaming_docker.toml` depending whether you plan to run as a docker container or not. For most use cases, running in a `shell` is sufficient and should be the prefered way.
-
-### Config options
-
-```toml
-
-```
-
-### Running in a shell
-
-#### As standalone python
-
-A simple CLI is implemented in `./mockup_streamer/main.py` for the following function
-
-```python
-def run_stream(stop_event: threading.Event = threading.Event(),
-               stream_name: str = "",
-               log_push: bool = False,
-               random_data: bool = True,
-               **kwargs) -> int:
-```
-
-This will run the standard configuration located in `./config/streams.toml`.
-
-To simply spawn a quick stream of random data with CLI control over the parameters, use this:
+## Installation
 
 ```bash
-python -m mockup_streamer.random_cli
-# or this for help about parameters
+# Basic installation (random streaming only)
+pip install -e .
+
+# With file format support (mne, pyxdf)
+pip install -e ".[files]"
+
+# With development dependencies
+pip install -e ".[all]"
+```
+
+**Note**: Requires Python `>=3.10`. For Python < 3.11, install `tomli` for TOML parsing.
+
+## Quick Start
+
+### Random Data Streaming (Fast)
+
+```bash
+# CLI for random data
 python -m mockup_streamer.random_cli --help
+python -m mockup_streamer.random_cli --n_channels=10 --sfreq=100
+
+# Or via TCP server (fast startup)
+python -m api.server
+# Then connect and send: START_RANDOM
 ```
 
-#### As TCP server
-
-To spawn it, simply run from this directory
+### File-based Streaming
 
 ```bash
+# Configure streams in ./config/streams.toml, then:
+python -m mockup_streamer.main
+
+# Or via TCP server
 python -m api.server
+# Then connect and send: START
 ```
 
-Note: By default, this will bind to port `8080` on the local host. You might want to change this within `./api/server.py`.
+## TCP Server
 
+Start the server:
 
-#### Connecting
+```bash
+python -m api.server --port=8080 --ip=127.0.0.1
+```
 
-Once the server is running (either in a shell or in a docker container), you can send the primary commands `START` and `STOP` to the server, which will start or stop streaming data via LSL.
-To do so connect a socket, e.g. via `telnet` from your terminal as
+Connect via telnet:
 
 ```bash
 telnet 127.0.0.1 8080
 ```
 
-## Configure
+Commands:
+- `START_RANDOM` - Start random data streaming (fast, no heavy imports)
+- `START` - Start file-based streaming (loads mne/scipy on demand)
+- `STOP` - Stop streaming
 
-All configuration can be found under `./config/`. Check e.g. `./config/streaming.toml` for setting of the mockup stream, and where the source files are globbed from.
+## Configuration
 
-## TODO
-- [ ] Improve documentation
+Edit `./config/streams.toml` for stream settings:
+
+```toml
+[random.stream1]
+stream_name = 'mock_random1'
+sampling_freq = 100
+n_channels = 2
+pre_buffer_s = 300
+
+[random.stream1.markers]
+marker_stream_name = 'mock_random1_markers'
+t_interval_s = 1
+values = ['a', 'b', 'c']
+```
+
+## Python API
+
+```python
+from mockup_streamer.random_streamer import run_random_stream_thread
+
+# Start streaming in background thread
+thread, stop_event = run_random_stream_thread(
+    n_channels=10,
+    sfreq=100,
+    stream_name="my_stream"
+)
+
+# Stop streaming
+stop_event.set()
+thread.join()
+```
+
+## Architecture
+
+The module is structured for fast startup:
+
+- `mockup_streamer/random_streamer.py` - Lightweight random streamer (no mne/scipy)
+- `mockup_streamer/loaders/` - Lazy-loaded file format handlers
+- `mockup_streamer/main.py` - Full-featured streamer with file support
+- `api/server.py` - Dareplane TCP server interface

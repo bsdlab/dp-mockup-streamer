@@ -23,12 +23,30 @@ quartodoc:
     file: "reference/_mockup_sidebar.yml"
 
   sections:
-    - title: "The mockup_streamer"
+    - title: "Lightweight Random Streamer"
       desc: |
+        :::{.callout-tip}
+        For fast startup when streaming random data, use the lightweight `random_streamer` module.
+        This module avoids heavy imports (mne, scipy) and starts in ~0.2s instead of ~1.5s.
+        :::
+
         :::{.callout-info}
         The github repository for this module is located at:
         [https://github.com/bsdlab/dp-mockup-streamer](https://github.com/bsdlab/dp-mockup-streamer)
         :::
       contents:
-        - main.run_random
+        - random_streamer.RandomStreamConfig
+        - random_streamer.RandomStreamer
+        - random_streamer.run_random_stream
+        - random_streamer.run_random_stream_thread
+
+    - title: "File-based Streamer"
+      desc: |
+        :::{.callout-note}
+        The file-based streamer requires additional dependencies (`mne`, `pyxdf`).
+        Install with: `pip install dp-mockup-streamer[files]`
+        :::
+      contents:
+        - main.MockupStream
         - main.run_stream
+        - main.run_mockup_streamer_thread

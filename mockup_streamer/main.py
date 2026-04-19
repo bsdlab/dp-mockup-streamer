@@ -13,10 +13,8 @@ except ModuleNotFoundError:
 
 from pathlib import Path, PureWindowsPath
 
-import mne
 import numpy as np
 import pylsl
-import pyxdf
 from dareplane_utils.general.time import sleep_s
 from fire import Fire
 
@@ -234,124 +232,11 @@ class MockupStream:
                 self.outlet_mrk.push_sample([mrk])
 
 
-def load_data(fp: Path, cfg: dict) -> tuple[np.ndarray, np.ndarray | None]:
+def load_data(fp: Path, cfg: dict) -> tuple[np.ndarray, np.ndarray | None, float]:
+    """Load data from file - lazy imports heavy dependencies."""
+    from mockup_streamer.loaders.file_loaders import load_data as _load_data
 
-    # load depending on suffix
-    loaders = {
-        ".vhdr": load_bv,
-        ".fif": load_mne,
-        ".xdf": load_xdf,
-    }
-
-    data, markers, sfreq = loaders[fp.suffix](fp, cfg)
-
-    markers = None if len(markers) == 0 else markers
-
-    return data, markers, sfreq
-
-
-def load_bv(fp: Path, cfg: dict) -> tuple[np.ndarray, np.ndarray, float]:
-    """Load for brainvision files"""
-    raw = mne.io.read_raw_brainvision(fp, preload=True)
-
-    data, markers = mne_raw_to_data_and_markers(raw, cfg)
-
-    return data, markers, raw.info["sfreq"]
-
-
-def load_mne(fp: Path, cfg: dict) -> tuple[np.ndarray, np.ndarray, float]:
-    """Load for mne/fif files"""
-    raw = mne.io.read_raw(fp, preload=True)
-
-    data, markers = mne_raw_to_data_and_markers(raw, cfg)
-
-    return data, markers, raw.info["sfreq"]
-
-
-def load_xdf(fp: Path, cfg: dict) -> tuple[np.ndarray, np.ndarray, float]:
-    """Load from xdf file - requires some configuration for which stream to
-    use
-
-    Parameters
-    ----------
-    fp : Path
-        path to xdf file
-
-    cfg : dict
-        configuration dictionary specifying which stream to use and potential
-        marker stream. Key value pairs are as follows:
-
-        stream_name : str
-            name of the stream to use
-
-        marker_stream_name : str (optional)
-            if given, look for stream and use to create markers. Markers are
-            mapped to the nearest sample time point of the stream defined by
-            `stream_name`
-
-        pyxdf_kwargs : dict
-            potential kwargs for pyxdf.load
-
-
-    Returns
-    -------
-    tuple[np.ndarray, np.ndarray, float]
-    """
-
-    # print("Loading xdf")
-    marker_stream = cfg.get("markers", {}).get("marker_stream_name", "")
-
-    d = pyxdf.load_xdf(fp, **cfg.get("pyxdf_kwargs", {}))
-    snames = [s["info"]["name"][0] for s in d[0]]
-
-    try:
-        sdata = d[0][snames.index(cfg["stream_name"])]
-    except ValueError:
-        raise KeyError(f"Stream {cfg['stream_name']=} not found in {snames=}")
-
-    sfreq = float(sdata["info"]["nominal_srate"][0])
-    data = sdata["time_series"]
-    # print(f">>> {marker_stream=}")
-
-    if marker_stream != "":
-        # align the markers to match index of timepoints closest matching
-        # do adjustments in loop as fully outer vectorized calculation
-        # most likely is overkill (assuming n_markers << n_samples)
-        td = sdata["time_stamps"]
-        mdata = d[0][snames.index(marker_stream)]
-        tm = mdata["time_stamps"]
-        idx = [np.argmin(np.abs(td - t)) for t in tm]
-        markers = np.asarray(
-            [idx, [v[0] for v in mdata["time_series"]]], dtype="object"
-        ).T
-
-        # print(f"{markers=}")
-    else:
-        markers = np.asarray([])
-
-    if isinstance(data, list):
-        data = np.array(data)
-
-    return data, markers, sfreq
-
-
-def mne_raw_to_data_and_markers(
-    raw: mne.io.BaseRaw, cfg: dict
-) -> tuple[np.ndarray, np.ndarray]:
-
-    # Limit to selected channels
-    if cfg.get("select_channels", "") != "":
-        raw.pick_channels(cfg["select_channels"])
-
-    # Use the keys in a marker array
-    ev, evid = mne.events_from_annotations(raw, verbose=False)
-    imap = {v: k for k, v in evid.items()}
-    ev = ev.astype("object")
-    ev[:, 2] = [imap[i] for i in ev[:, 2]]
-
-    data = raw.get_data().T
-
-    return data, ev[:, [0, 2]]
+    return _load_data(fp, cfg)
 
 
 # # IGNORE the meta data for now
@@ -395,9 +280,8 @@ def mne_raw_to_data_and_markers(
 #     info_add_funcs[conf["sources"]["source_type"]](info, data)
 
 
-def get_data_and_channel_names(
-    conf: dict,
-) -> tuple[list[mne.io.BaseRaw], list[str]]:
+def get_data_and_channel_names(conf: dict) -> tuple[list, list[str]]:
+    """Get data and channel names from config (requires mne)."""
     # Prepare data and stream outlets
     data = load_data(**conf["sources"])
 
@@ -429,7 +313,6 @@ def glob_path_to_path_list(cfg: dict) -> list[Path]:
             if "*" not in str(fp):
                 files = [fp]
             else:  # glob
-
                 # index of where the glob starts
                 idx = ["*" in s for s in str(fp).split(sep)].index(True)
 
